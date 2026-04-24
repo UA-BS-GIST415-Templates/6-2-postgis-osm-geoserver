@@ -1,146 +1,178 @@
-# Assignment: PostGIS to Geoserver
-## Worth: 30 points 
+# Assignment: PostGIS to GeoServer
+## Worth: 30 Points
 
-## Background
-Geoserver most commonly serves data from databases. Having databases back a geoserver layer allows the layer to be dynamic, meaning that geoserver will always serve the most recent data. Updating static files such as shapefiles is quite
-cumbersome and error-prone, not to mention slow. In this lab you are going to create geoserver layers from the PostGIS tables you created. As part of this process, you will also create Style Layer Descriptors, or SLDs, from QGIS, to allow geoserver to customize the symbolization of your data.
+## Overview
+
+GeoServer most commonly serves data from spatial databases. Using a PostGIS database as the backend means GeoServer always serves the most current data — updating a record in PostGIS automatically updates what GeoServer serves, with no file re-imports required. This is the architecture behind most production web GIS systems.
+
+In this assignment you will import OpenStreetMap (OSM) data for Arizona into your PostGIS database, publish those layers through GeoServer, create custom styles (SLDs) in QGIS, and build a Layer Group showing the complete OSM dataset for Tucson.
 
 ## Prerequisites
-Geoserver and Postgresql must be running. In a production environment these would be external services running on
-managed (possibly dedicated) servers. In this class, you are running them on your workstation through docker compose.
+
+- PostGIS and GeoServer running via `docker compose` (from Assignment 6-0)
+- The `gist415` Docker network is active
+- QGIS installed
+- PgAdmin connected to your PostGIS instance
+
+## Deliverables
+
+Submit a Pull Request from a branch named `osm` → `master`. Your branch must contain:
+
+| File | Points | Description |
+|------|--------|-------------|
+| `landuse.sld` | 5 pts | SLD style file for the `landuse` layer |
+| `roads.sld` | 5 pts | SLD style file for the `roads` layer |
+| `pois.sld` | 5 pts | SLD style file for the `pois` layer |
+| `geoserver_layer_group_preview.png` | 5 pts | OpenLayers preview of the `osm` Layer Group, zoomed into Tucson |
+| `qgis_layer_group_preview.png` | 5 pts | QGIS view of the `osm` Layer Group via WMS |
+| Pull Request | 5 pts | PR from `osm` → `master`, not merged |
+
+---
 
 ## Assignment
-### Deliverables: 
-Create a github branch named `osm` with the following files, submitting as a Pull Request to `master`: `(5 pts. each)`
-- `landuse.sld`
-- `roads.sld`
-- `pois.sld`
-- `geoserver_layer_group_preview.png` - OpenLayers preview of `osm` Layer Group, zoomed into Tucson 
-- `qgis_layer_group_preview.png` - QGIS view of `osm` Layer Group
 
-### Import data from OSM
-Aaryn Olsson wrote a utility to download data from an OSM data provider, geofabrik, and insert it into your postgis database. 
-Be sure to have your `postgis` docker container running from the previous assignment, then run this:
+### 1. Import OSM Data into PostGIS
+
+With your PostGIS container running on the `gist415` network, run the following command to import Arizona OpenStreetMap data into a new database named `arizona`:
+
 ```
-docker run  --network gist415 -e STATE=hawaii -e DATABASE=hawaii aaryno/populate-docker-geo populate-postgis.sh
+docker run --network gist415 \
+  -e STATE=arizona \
+  -e DATABASE=arizona \
+  aaryno/populate-docker-geo populate-postgis.sh
 ```
-You will see (hopefully) a lot of `INSERT 0 1` lines as the data is being imported into your database. It will take several minutes.
 
-### Load the layers in Geoserver
-Visit http://localhost:8280/geoserver in your browser. 
+This will download OSM data from Geofabrik and import it directly into your PostGIS database. You will see many `INSERT 0 1` lines as rows are inserted. The import takes several minutes depending on your internet connection.
 
-#### Create a workspace named `osm`
-Geoserver uses workspaces to organize data. Generally speaking, you would create a workspace for a project or a specific
-type of data. In this exercise, create a new workspace for all your OSM data. To simplify this assignment, set this new workspace as the default and use the namespace `osm`
+> **Note:** If the `aaryno/populate-docker-geo` image is unavailable, contact your instructor for an alternative data import method.
 
-Refer to the geoserver documentation about how to add a Workspace. 
-- [https://docs.geoserver.org/stable/en/user/data/webadmin/workspaces.html](https://docs.geoserver.org/stable/en/user/data/webadmin/workspaces.html)
+Once complete, verify the import in PgAdmin by connecting to the `arizona` database and checking that tables like `roads`, `landuse`, `pois`, `buildings_a`, etc. exist.
 
-![Workspace](screenshots/geoserver-create-workspace.png)
+### 2. Load the Layers in GeoServer
 
-#### Create a data store named `osm`
-Before you can add the data from the database we need to tell geoserver about the data location. Geoserver uses the term
-`data store` to refer to how it data is made available to geoserver. Specifically in this exercize you will create a PostGIS
-Data Store, giving geoserver the hostname , as well as database name, and username and password (`postgres` and `postgres`). 
+Open GeoServer in your browser at: [http://localhost:8280/geoserver/web](http://localhost:8280/geoserver/web)
 
-In the docker compose implementation, the hostname of the DB server is the name of the service, `postgis`.
-The database name will be either `hawaii` or `arizona`, depending on which version of the assignment you completed.
+Login with: `admin` / `geoserver`
 
-Refer to the geoserver documentation about how to add a PostGIS Data Store. 
-- [https://docs.geoserver.org/stable/en/user/data/database/postgis.html](https://docs.geoserver.org/stable/en/user/data/database/postgis.html)
+#### Create a Workspace Named `osm`
 
-![Data store](screenshots/geoserver-create-datastore1.jpg)
+GeoServer uses workspaces to organize data, similar to how folders organize files. Create a workspace for all your OSM data:
 
-#### Add PostGIS layers to geoserver
-You worked with layers previously in geoserver but now are going to add them yourself. Read up on geoserver layers at
-[https://docs.geoserver.org/stable/en/user/data/webadmin/layers.html](https://docs.geoserver.org/stable/en/user/data/webadmin/layers.html). 
+1. In the left menu, click **Workspaces** → **Add new workspace**
+2. Name: `osm`
+3. Namespace URI: `osm`
+4. Check **Default workspace**
+5. Click **Submit**
 
-Be sure to select the appropriate data source for the layer source next to `Add layer from [Choose One]`:
-![Data store](screenshots/geoserver-add-layer-1.png)
+Reference: [docs.geoserver.org/stable/en/user/data/webadmin/workspaces.html](https://docs.geoserver.org/stable/en/user/data/webadmin/workspaces.html)
 
-The next screen will list your data tables. By default they will not be published as layers until you click on `Publish`.
-![Data store](screenshots/geoserver-add-layer-2.png)
+#### Create a PostGIS Data Store Named `osm`
 
-Clicking `Publish` on one of the layers brings up a multi-tabbed window.
-![Data store](screenshots/geoserver-add-layer-3.png)
+A data store tells GeoServer where to find the data. Create a PostGIS data store pointing to your `arizona` database:
 
-To get started, scroll down to the section for `Bounding Box` and click `Compute from data` and `Calculate from native bounds` to populate the bounding box data.
+1. In the left menu, click **Stores** → **Add new store** → **PostGIS**
+2. Workspace: `osm`
+3. Data Source Name: `osm`
+4. Host: `postgis` (this is the container hostname on the `gist415` network)
+5. Port: `5432`
+6. Database: `arizona`
+7. User: `postgres`
+8. Password: `postgres`
+9. Click **Save**
 
-![Data store](screenshots/geoserver-add-layer-bbox.png)
+Reference: [docs.geoserver.org/stable/en/user/data/database/postgis.html](https://docs.geoserver.org/stable/en/user/data/database/postgis.html)
 
-Finally, this software has some legacy aspects to it. One is that _settings are not saved until you click on the `Save` button._ Be sure to click SAVE!
+#### Publish Layers
 
-![Data store](screenshots/geoserver-add-layer-save.png)
+After saving the data store, GeoServer will list your available PostGIS tables. Click **Publish** for each of the following layers:
 
-##### Layer Preview
-To see a preview of your layer, click on `Layer Preview` in the left hand main menu, and then click `Open Layers` in the
-row for a given layer. This will bring up a minimal interactive map to look at your data. For example, this is what your `buildings_a` preview might look like (Note that screenshot has the geoserver instance running on `8080` but we are using `8180` for our purposes:
+- `buildings_a`
+- `landuse`
+- `pois`
+- `roads`
+- `waterways`
+- `water_a`
+- `places`
 
-![Buildings Layer Preview](screenshots/geoserver-layer-preview.png)
+For each layer, scroll to the **Bounding Boxes** section and click:
+1. **Compute from data**
+2. **Compute from native bounds**
 
-#### Repeat this process for all your OSM layers.
+Then click **Save**. Repeat for all layers.
 
-### Create Styles for layers in QGIS
-Open your PostGIS layers in QGIS (`Layer` -> `Add PostGIS Layers` ). QGIS will generate random simple symbologies.
-Right click on your `buildings` layer. Change the symbology to `Categorized` and select `type` as the classification Column.
-Click `Classify` to load all the unique values for this column. Update the symbology if you desire. When you are satisfied,
-Click on the `Style` drop-down at the bottom of the dialog and select `Save style`. 
+Use **Layer Preview** (left menu) to verify each layer renders correctly before moving on.
 
-![Save SLD](screenshots/qgis-postgis-osm-categorized-save.png)
+### 3. Create Styles in QGIS
 
-Save as `SLD Style File`. Give it the same name as the table name but with the `.sld` file suffix.
-Repeat for the tables: `pois`, `roads`, and `landuse`.
+Open QGIS. Add your PostGIS layers via **Layer** → **Add Layer** → **Add PostGIS Layers**. Connect to `localhost:25432` with the `arizona` database.
 
-#### Deliverables: SLD files for `landuse`, `roads`, and `pois`.
+For the `landuse`, `roads`, and `pois` layers:
 
-### Create Styles for layers in Geoserver
-Read up on styles at [https://docs.geoserver.org/stable/en/user/styling/index.html#styling](https://docs.geoserver.org/stable/en/user/styling/index.html#styling).
+1. Right-click the layer → **Properties** → **Symbology**
+2. Change the style type to **Categorized** and select an appropriate column (e.g., `type` for landuse and pois, `type` or `highway` for roads)
+3. Click **Classify** to load all unique values
+4. Customize colors if desired
+5. At the bottom of the dialog, click the **Style** drop-down → **Save Style** → **SLD Style File**
+6. Name the file to match the table name (e.g., `landuse.sld`, `roads.sld`, `pois.sld`)
 
-In Geoserver, click on `Styles` at the left main menu and then `Add a New Style`. Fill in the name of the style (`buildings_a` for example, matching the table name) and specify the `osm
-` workspace. Click on the `Choose File` button
-and select the SLD file for the style you are creating, then click `Upload`. 
+### 4. Upload Styles to GeoServer
 
-![Data store](screenshots/geoserver-add-style.png)
+In GeoServer:
 
-This will load the file and fill the dialog below with the text from the SLD file. Scroll down and inspect the loaded style:
+1. Click **Styles** in the left menu → **Add a new style**
+2. Name: `landuse` (matching the table name)
+3. Workspace: `osm`
+4. Click **Choose File** and select your SLD file
+5. Click **Upload**
+6. Click **Validate** to check for errors
+7. Click **Submit**
 
-![Data store](screenshots/geoserver-add-style-sld-validated.png)
+Repeat for `roads.sld` and `pois.sld`.
 
-Don't edit the SLD here, but just in case, click on `Validate` to make sure there are no validation errors, then `Apply` or `Save`.
+To associate a style with its layer:
+1. Click **Layers** → click the layer name
+2. Click the **Publishing** tab
+3. Under **WMS Settings**, change the **Default Style** to your new style
+4. Click **Save**
 
-Repeat for all the styles you made SLDs for above.
+### 5. Create a Layer Group
 
-### Create a Layer Group
-Layers can be grouped together for complex cartography. Read up on layer groups: [https://docs.geoserver.org/stable/en/user/data/webadmin/layergroups.html](https://docs.geoserver.org/stable/en/user/data/webadmin/layergroups.html).
+A Layer Group lets you serve multiple layers as a single named layer, with rendering order controlled in GeoServer.
 
-Create a Layer group named `osm` with the title `OSM` in the `osm` workspace. 
+1. Click **Layer Groups** in the left menu → **Add new layer group**
+2. Name: `osm`
+3. Title: `OSM Arizona`
+4. Workspace: `osm`
+5. Add all your published layers using **Add Layer**
+6. Arrange order so that **polygon layers** (buildings_a, landuse, water_a) are at the **top** of the list (drawn first = underneath) and **line/point layers** (roads, waterways, pois, places) are at the **bottom** (drawn last = on top)
+7. Click **Generate Bounds**
+8. Click **Save**
 
-Add all the PostGIS layers to the layer group. Arrange them in order so that points and lines are over polygons. 
-The order listed is actually the `Drawing Order`, which will be in reverse order of what will appear on top; that is, 
-layers at the top of the list will be drawn first and layers at the bottom will be drawn last. Thus, you will want
-lines and points _below_ the polygon layers.
+Reference: [docs.geoserver.org/stable/en/user/data/webadmin/layergroups.html](https://docs.geoserver.org/stable/en/user/data/webadmin/layergroups.html)
 
-![Data store](screenshots/geoserver-add-layergroup-drawing-order.png)
+### 6. Capture Deliverable Screenshots
 
-Be sure to `Generate Bounds` and then `Save` the Layer Group like you did for the Layers.
+**GeoServer screenshot:** Go to **Layer Preview** → find your `osm:osm` layer group → click **OpenLayers**. Zoom into Tucson, Arizona. Take a screenshot and name it `geoserver_layer_group_preview.png`.
 
-#### Deliverable: Geoserver Screenshot
-Visit the Layer Groups list in geoserver and look at the Open Layers preview. Zoom into Tucson and take a screen capture 
-of your browser. Name it `geoserver_layer_group_preview.png`
+**QGIS screenshot:** In QGIS, go to **Layer** → **Add Layer** → **Add WMS/WMTS Layer**. Create a new connection using the WMS GetCapabilities URL from the GeoServer Demos page. Connect and add your `osm` Layer Group. Take a screenshot of the QGIS desktop showing both the layer list and the map. Name it `qgis_layer_group_preview.png`.
 
-### Load the Geoserver Layer Group from QGIS
+---
 
-In QGIS, click `Layer` -> `Add Layer` -> `WMS/WMTS`. You should have your local geoserver connection saved from
-previously but, if not, add a new connection to localhost by adding the url to the WMS GetCapabilities request. 
-While remembering the URL could be handy, it will be easiest for you to visit the `Demos` link on the left-hand main menu
-of geoserver webpage and find the `WMS_getCapabilities.url`. 
+## Submission
 
-Once you are connected to geoserver localhost from within QGIS in the `WMS/WMTS` dialog, you should see your newly created `osm` Layer Group. 
+1. Add all five SLD files and two screenshots to a branch named `osm`
+2. Commit: `Add OSM layers, SLDs, and GeoServer screenshots`
+3. Push and open a Pull Request from `osm` → `master`
+4. Do NOT merge — leave the PR open for instructor review
 
-![qgis-wms-osm-layer-group](screenshots/qgis-add-wms-layer-list.png)
+---
 
-#### Deliverable: QGIS Screenshot
-Take a screenshot of your QGIS desktop (including the layer list and the map) showing the OSM Workshop Layer Group. Name it `qgis_layer_group_preview.png`
+## Troubleshooting
 
-[![DOI](https://zenodo.org/badge/182493806.svg)](https://zenodo.org/badge/latestdoi/182493806)
-
+| Problem | Solution |
+|---------|----------|
+| OSM import fails to connect to PostGIS | Make sure PostGIS is running with `--name postgis` and `--network gist415`. Check with `docker ps` |
+| GeoServer can't connect to PostGIS data store | Use `postgis` as the host (container name on the network), not `localhost` |
+| Layer Preview shows blank/gray map | The bounding box may not be set. Edit the layer and click `Compute from data` in the Bounding Box section |
+| SLD validation errors | Open the SLD file in a text editor to inspect. Common issues: invalid color values or missing `<FeatureTypeStyle>` wrapper |
+| QGIS can't add WMS layer | Use the WMS GetCapabilities URL from the GeoServer Demos page, not the GeoServer home page URL |
